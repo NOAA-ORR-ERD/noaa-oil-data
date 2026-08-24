@@ -1,3 +1,9 @@
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - when: always
+
 variables:
   IMAGE_NAME: 'registry.orr.noaa.gov/erd/environments/ubuntu-pixi:latest'
   GIT_DEPTH: 2
@@ -14,9 +20,13 @@ validate:
   stage: validate
   image: $IMAGE_NAME
 
-  except:
-    - schedules
-    - tags
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - changes:
+        - .gitlab-ci.yml
+        - data/**/*
+      when: on_success
 
   artifacts:
     paths:
@@ -29,14 +39,17 @@ validate:
     # need frozen, so it won't try to update dev environment
     - pixi run --frozen process_json
     - pixi run --frozen validate
-  only:
-    changes:
-      - .gitlab-ci.yml
-      - data/**/*
 
 save normalized json formatting:
   stage: update
   image: $IMAGE_NAME
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - changes:
+        - .gitlab-ci.yml
+        - data/**/*
+      when: on_success
 
   script:
     - git config --global user.email "adios-validation-script@noaa.gov"
@@ -54,17 +67,23 @@ save normalized json formatting:
         git push
       fi
 
-  only:
-    changes:
-      - .gitlab-ci.yml
-      - data/**/*
-
 update_validation_report:
+  stage: update
+
   variables:
     GIT_STRATEGY: clone
 
+update_validation_report:
   stage: update
-
+  variables:
+    GIT_STRATEGY: clone
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "production" || $CI_COMMIT_BRANCH == "under_review"'
+      changes:
+        - .gitlab-ci.yml
+        - data/**/*
+      when: on_success
+    - when: never
   image: $IMAGE_NAME
 
   script:
@@ -80,12 +99,3 @@ update_validation_report:
     - git diff-index --quiet HEAD || git commit -m 'updating validation reports
       on wiki'
     - git push
-
-  except:
-    - server_working_copy
-    - /^\d{4}/\d{2}/\d{2}_\d{2};\d{2}$/
-
-  only:
-    changes:
-      - .gitlab-ci.yml
-      - data/**/*
